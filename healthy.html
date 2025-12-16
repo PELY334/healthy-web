@@ -1,0 +1,1084 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Health & Nutrition Planner</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@100..905&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f8fafc; /* Slate 50 */
+        }
+        .container-card {
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+        }
+        .input-group {
+            @apply flex flex-col space-y-1;
+        }
+        /* REVERTED TO USER'S PREFERRED STYLING FOR THIN OUTLINE (Custom CSS combined with Tailwind) */
+        .input-field {
+            /* Tailwind Classes */
+            @apply p-3 rounded-lg text-gray-800 font-medium transition duration-150 ease-in-out shadow-sm;
+            
+            /* Custom CSS Overrides for specific thin border/color/background */
+            background-color: #ffffff;
+            border: 1px solid #00000044; /* Subtle black border with opacity */
+            
+            /* Focus State */
+            @apply focus:ring-2 focus:ring-sky-300 focus:border-sky-600;
+
+            /* Ensure solid white background and position to prevent text bleed-through */
+            @apply bg-white relative z-10; 
+        }
+        
+        /* Make placeholder text more visible but still secondary */
+        .input-field::placeholder {
+            color: #9ca3af; /* Gray 400 */
+            font-weight: 400; /* Normal weight */
+        }
+        
+        .btn-primary {
+            @apply w-full py-3 mt-4 text-white font-bold rounded-lg bg-sky-600 hover:bg-sky-700 transition duration-150 ease-in-out shadow-lg;
+        }
+        .btn-secondary {
+            @apply w-full py-3 mt-2 text-sky-600 font-bold rounded-lg border border-sky-600 bg-white hover:bg-sky-50 transition duration-150 ease-in-out shadow-sm;
+        }
+        .result-card {
+            @apply bg-white p-6 rounded-xl border border-sky-100 shadow-md transition duration-300 hover:shadow-lg;
+        }
+        .chat-container {
+            height: 450px;
+            overflow-y: auto;
+            scroll-behavior: smooth;
+        }
+        /* CHAT STYLING FIX: User message on the right, AI message on the left */
+        .message-user {
+            @apply bg-sky-500 text-white self-end p-3 rounded-xl rounded-tr-none max-w-xs md:max-w-md shadow-md;
+        }
+        .message-ai {
+            @apply bg-gray-200 text-gray-800 self-start p-3 rounded-xl rounded-tl-none max-w-xs md:max-w-md shadow-md;
+        }
+        /* Modal Backdrop */
+        .modal-backdrop {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.7); /* Darker backdrop to emphasize login */
+            z-index: 1000;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        /* Ensure labels use the minimal bold (medium) font */
+        label {
+            @apply font-medium text-gray-700;
+        }
+        /* Ensure text area takes full width correctly and sits below labels */
+        #target-goal {
+            min-height: 10rem; /* h-40 */
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Authentication Modal (Hidden by default, shown immediately if logged out) -->
+    <div id="auth-modal" class="modal-backdrop hidden">
+        <div class="bg-white p-8 rounded-xl w-full max-w-md container-card">
+            <h2 id="auth-title" class="text-3xl font-extrabold text-gray-800 mb-6 text-center">Login Required</h2>
+            <p class="text-sm text-center text-gray-600 mb-6">Please log in or sign up to save your plan and chat history across all your devices.</p>
+            <form id="auth-form" class="space-y-4">
+                <div class="input-group">
+                    <label for="auth-email" class="text-sm">Email</label>
+                    <input type="email" id="auth-email" class="input-field" required placeholder="your@email.com">
+                </div>
+                <div class="input-group">
+                    <label for="auth-password" class="text-sm">Password</label>
+                    <input type="password" id="auth-password" class="input-field" required placeholder="********">
+                </div>
+                <button type="submit" id="auth-submit-btn" class="btn-primary">Log In</button>
+            </form>
+            <button id="switch-auth-mode" class="w-full text-sm mt-4 text-sky-600 hover:underline">Need an account? Sign Up</button>
+        </div>
+    </div>
+
+
+    <div class="max-w-4xl mx-auto p-4 sm:p-6 lg:p-8">
+        <header class="text-center mb-10 relative">
+            <h1 class="text-4xl font-extrabold text-gray-800">AI Health Navigator</h1>
+            <p class="text-xl text-sky-600 mt-2 font-semibold">Personalized Nutrition & Weight Goal Planning</p>
+
+            <!-- Status Indicator and Logout Button -->
+            <div class="absolute top-0 right-0 flex items-center space-x-2">
+                <p id="auth-status-display" class="text-sm text-gray-500">Status: Loading...</p>
+                <button id="logout-btn" class="hidden text-sm px-3 py-1 bg-red-500 text-white rounded-lg hover:bg-red-600 transition duration-150">Log Out</button>
+            </div>
+
+        </header>
+
+        <!-- Loading & Status Section -->
+        <div id="status-message" class="mb-6 p-4 rounded-lg text-center font-medium transition duration-300 hidden"></div>
+        <div id="loader" class="mb-6 p-4 rounded-lg bg-sky-100 text-sky-700 text-center font-semibold transition duration-300 hidden">
+            <svg class="animate-spin -ml-1 mr-3 h-5 w-5 text-sky-600 inline-block" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+            <span id="loader-text">Generating your personalized plan... this may take a moment.</span>
+        </div>
+
+        <!-- Main Input Form -->
+        <div id="input-form-card" class="container-card bg-white p-6 sm:p-8 rounded-xl mb-10">
+            <h2 class="text-2xl font-bold text-gray-700 mb-6 border-b pb-3">Your Health Profile</h2>
+            <form id="health-form" class="space-y-4">
+                
+                <!-- Row 1: Core Stats (3-column grid) -->
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    <!-- Current Weight -->
+                    <div class="input-group">
+                        <label for="weight" class="text-sm">Current Weight (kg)</label>
+                        <input type="number" id="weight" class="input-field" min="30" max="300" required placeholder="e.g., 75">
+                    </div>
+                    <!-- Height -->
+                    <div class="input-group">
+                        <label for="height" class="text-sm">Height (cm)</label>
+                        <input type="number" id="height" class="input-field" min="100" max="250" required placeholder="e.g., 170">
+                    </div>
+                    <!-- Age -->
+                    <div class="input-group">
+                        <label for="age" class="text-sm">Age</label>
+                        <input type="number" id="age" class="input-field" min="15" max="100" required placeholder="e.g., 30">
+                    </div>
+                </div>
+
+                <!-- Row 2: Gender and Activity (3-column grid) -->
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    <!-- Gender -->
+                    <div class="input-group">
+                        <label for="gender" class="text-sm">Gender</label>
+                        <select id="gender" class="input-field" required>
+                            <option value="">Select...</option>
+                            <option value="male">Male</option>
+                            <option value="female">Female</option>
+                        </select>
+                    </div>
+                    <!-- Activity Level -->
+                    <div class="input-group">
+                        <label for="activity-level" class="text-sm">Activity Level</label>
+                        <select id="activity-level" class="input-field" required>
+                            <option value="">Select...</option>
+                            <option value="sedentary">Sedentary (Little to no exercise)</option>
+                            <option value="light">Light (1-3 days/week exercise)</option>
+                            <option value="moderate">Moderate (3-5 days/week exercise)</option>
+                            <option value="heavy">Heavy (6-7 days/week exercise)</option>
+                            <option value="athlete">Athlete (Twice a day/intense training)</option>
+                        </select>
+                    </div>
+                     <!-- Empty slot for alignment in 3-col grid -->
+                    <div class="input-group hidden md:block"></div> 
+                </div>
+
+                <!-- Row 3: Constraints (2-column grid) -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <!-- Daily Food Budget -->
+                    <div class="input-group">
+                        <label for="food-budget" class="text-sm">Daily Food Budget (THB, optional)</label>
+                        <input type="number" id="food-budget" class="input-field" min="50" max="2000" placeholder="e.g., 300">
+                    </div>
+
+                    <!-- Allergic/Forbidden Ingredients -->
+                    <div class="input-group">
+                        <label for="allergies" class="text-sm">Allergic or Forbidden Ingredients (comma-separated)</label>
+                        <input type="text" id="allergies" class="input-field" placeholder="e.g., Peanuts, Dairy, Gluten, Pork">
+                    </div>
+                </div>
+
+                <!-- NEW Row 4: Cooking & Inventory (2-column grid) -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <!-- Cooking Equipment -->
+                    <div class="input-group">
+                        <label for="cooking-equipment" class="text-sm">Cooking Equipment Available (comma-separated)</label>
+                        <input type="text" id="cooking-equipment" class="input-field" placeholder="e.g., Wok, Blender, Rice Cooker">
+                    </div>
+
+                    <!-- Current Inventory -->
+                    <div class="input-group">
+                        <label for="current-inventory" class="text-sm">Ingredients I Have Now (comma-separated)</label>
+                        <input type="text" id="current-inventory" class="input-field" placeholder="e.g., Chicken, Rice, Cabbage, Eggs">
+                    </div>
+                </div>
+
+
+                <!-- Row 5: Target Goal (Full Width & Expanded Height) -->
+                <div class="input-group">
+                    <label for="target-goal" class="text-sm">Your Target Goal (Weight or Body Type)</label>
+                    <textarea id="target-goal" class="input-field h-40 w-full" required placeholder="e.g., Lose 10 kg, or gain 5 kg of muscle and get lean."></textarea>
+                </div>
+
+
+                <button type="submit" class="btn-primary" id="generate-plan-btn">
+                    Generate/Update Personalized Plan
+                </button>
+                <p id="user-id-display" class="text-xs text-gray-500 mt-4 text-center">User ID: N/A</p>
+            </form>
+        </div>
+
+        <!-- Results Display Section -->
+        <div id="results-container" class="space-y-8 hidden">
+            <h2 class="text-3xl font-extrabold text-sky-700 border-b-2 border-sky-300 pb-2 mb-4">Your Personalized Plan Summary</h2>
+
+            <!-- Prediction, Macros, and Cost -->
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-6">
+                <!-- Goal & Timeline -->
+                <div class="result-card md:col-span-2">
+                    <h3 class="text-xl font-bold text-gray-800 mb-2">Goal & Timeline</h3>
+                    <p class="text-sm text-gray-600 mb-4" id="goal-overview-text"></p>
+                    <div class="flex items-center justify-between p-4 bg-sky-50 rounded-lg">
+                        <div class="text-center">
+                            <p class="text-lg font-semibold text-gray-700">Duration</p>
+                            <p class="text-3xl font-extrabold text-sky-600" id="estimated-time">-- Weeks</p>
+                        </div>
+                        <div class="text-center">
+                            <p class="text-lg font-semibold text-gray-700">Daily Calories</p>
+                            <p class="text-3xl font-extrabold text-sky-600" id="daily-calories">---- kcal</p>
+                        </div>
+                        <!-- Estimated Cost (NEW) -->
+                        <div class="text-center">
+                            <p class="text-lg font-semibold text-gray-700">Est. Cost (THB)</p>
+                            <p class="text-3xl font-extrabold text-green-600" id="daily-cost">-- THB</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Macro Breakdown -->
+                <div class="result-card md:col-span-2">
+                    <h3 class="text-xl font-bold text-gray-800 mb-2">Macro Breakdown (Grams)</h3>
+                    <ul class="space-y-2 text-gray-700 font-medium p-4 bg-sky-50 rounded-lg">
+                        <li class="flex justify-between items-center border-b border-sky-200 pb-1">Protein: <span id="macro-protein" class="font-extrabold text-green-600">-- g</span></li>
+                        <li class="flex justify-between items-center border-b border-sky-200 pb-1">Carbs: <span id="macro-carbs" class="font-extrabold text-orange-600">-- g</span></li>
+                        <li class="flex justify-between items-center">Fats: <span id="macro-fats" class="font-extrabold text-purple-600">-- g</span></li>
+                    </ul>
+                </div>
+            </div>
+
+            <!-- Workout Plan Overview -->
+            <div class="result-card">
+                <h3 class="text-xl font-bold text-gray-800 mb-2">Recommended Weekly Workout Plan</h3>
+                <p id="workout-plan-text" class="text-gray-600 leading-relaxed whitespace-pre-line"></p>
+            </div>
+
+            <!-- Diet Plan Overview -->
+            <div class="result-card">
+                <h3 class="text-xl font-bold text-gray-800 mb-2">Diet Strategy Overview</h3>
+                <p id="diet-overview-text" class="text-gray-600 leading-relaxed"></p>
+            </div>
+
+            <!-- Meal Plan Details -->
+            <div class="result-card">
+                <h3 class="text-xl font-bold text-gray-800 mb-4">Day-by-Day Meal Plan (Thai Focused)</h3>
+                <div id="meal-plan-list" class="space-y-4">
+                    <!-- Meal items will be injected here -->
+                </div>
+            </div>
+        </div>
+
+        <!-- Chat Section -->
+        <div id="chat-card" class="container-card bg-white p-6 sm:p-8 rounded-xl mt-10">
+            <h2 class="text-2xl font-bold text-gray-700 mb-6 border-b pb-3">Talk to Your AI Health Coach</h2>
+
+            <!-- Chat History -->
+            <div id="chat-history" class="chat-container flex flex-col space-y-4 p-4 mb-4 bg-gray-100 rounded-lg border border-gray-200">
+                <div class="message-ai">Hi there! I'm your AI Health Coach. Once you generate your plan above, I can help you modify it or answer questions about nutrition!</div>
+            </div>
+
+            <!-- Chat Input -->
+            <form id="chat-form" class="flex space-x-3">
+                <input type="text" id="chat-input" class="input-field flex-grow" placeholder="Ask about your plan, or suggest a change (e.g., 'Make my plan vegetarian' or 'lower the cost')." required>
+                <button type="submit" id="chat-send-btn" class="px-6 py-3 text-white font-bold rounded-lg bg-sky-600 hover:bg-sky-700 transition duration-150 ease-in-out shadow-md disabled:opacity-50" disabled>
+                    Send
+                </button>
+            </form>
+        </div>
+
+    </div>
+
+    <script type="module">
+        // Firebase Imports
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { 
+            getAuth, 
+            signInAnonymously, 
+            signInWithCustomToken, 
+            onAuthStateChanged,
+            createUserWithEmailAndPassword,
+            signInWithEmailAndPassword,
+            signOut
+        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, getDoc, collection, query, onSnapshot, setLogLevel, addDoc, orderBy, limit, getDocs } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Constants and Globals
+        const MODEL_NAME = "gemini-2.5-flash-preview-09-2025";
+        const apiUrl = (apiKey) => `https://generativelanguage.googleapis.com/v1beta/models/${MODEL_NAME}:generateContent?key=${apiKey}`;
+
+        let app, db, auth;
+        let userId = null;
+        let isAuthReady = false;
+        let currentPlan = null; // Store the last loaded plan for chat context
+
+        const healthForm = document.getElementById('health-form');
+        const resultsContainer = document.getElementById('results-container');
+        const loader = document.getElementById('loader');
+        const loaderText = document.getElementById('loader-text');
+        const statusMessage = document.getElementById('status-message');
+        const userIdDisplay = document.getElementById('user-id-display');
+        const chatForm = document.getElementById('chat-form');
+        const chatInput = document.getElementById('chat-input');
+        const chatHistoryDiv = document.getElementById('chat-history');
+        const chatSendBtn = document.getElementById('chat-send-btn');
+        const authModal = document.getElementById('auth-modal');
+        const authForm = document.getElementById('auth-form');
+        const authTitle = document.getElementById('auth-title');
+        const authSubmitBtn = document.getElementById('auth-submit-btn');
+        const authEmail = document.getElementById('auth-email');
+        const authPassword = document.getElementById('auth-password');
+        const switchAuthModeBtn = document.getElementById('switch-auth-mode');
+        const logoutBtn = document.getElementById('logout-btn');
+        const authStatusDisplay = document.getElementById('auth-status-display');
+        const generatePlanBtn = document.getElementById('generate-plan-btn');
+
+        let isLoginMode = true; // State for the auth modal
+        
+        // Global variables to store the resolved configuration
+        let resolvedAppId = 'default-app-id'; 
+
+        // --- Utility Functions ---
+
+        function showMessage(message, isError = false) {
+            statusMessage.textContent = message;
+            statusMessage.classList.remove('hidden', 'bg-red-100', 'text-red-700', 'bg-green-100', 'text-green-700');
+            if (isError) {
+                statusMessage.classList.add('bg-red-100', 'text-red-700');
+            } else {
+                statusMessage.classList.add('bg-green-100', 'text-green-700');
+            }
+        }
+
+        function toggleLoading(isLoading, text = 'Generating your personalized plan... this may take a moment.') {
+            loader.classList.toggle('hidden', !isLoading);
+            loaderText.textContent = text;
+            // Disable all main interactive elements when loading a plan
+            healthForm.querySelector('button[type="submit"]').disabled = isLoading;
+            chatSendBtn.disabled = isLoading || !userId; 
+            healthForm.querySelector('button[type="submit"]').textContent = isLoading ? 'Processing...' : 'Generate/Update Personalized Plan';
+        }
+
+        const exponentialBackoffFetch = async (url, options, maxRetries = 5) => {
+            for (let i = 0; i < maxRetries; i++) {
+                try {
+                    const response = await fetch(url, options);
+                    if (response.status === 429) { // Rate limit error
+                        if (i < maxRetries - 1) {
+                            const delay = Math.pow(2, i) * 1000 + Math.random() * 1000;
+                            console.warn(`Rate limit hit. Retrying in ${Math.round(delay / 1000)}s...`);
+                            await new Promise(resolve => setTimeout(resolve, delay));
+                            continue;
+                        }
+                    }
+                    if (!response.ok) {
+                        const errorBody = await response.json();
+                        throw new Error(`API Error: ${response.status} - ${errorBody.error?.message || response.statusText}`);
+                    }
+                    return response;
+                } catch (error) {
+                    console.error("Fetch attempt failed:", error.message);
+                    if (i === maxRetries - 1) throw error;
+                }
+            }
+        };
+
+        // --- Firebase/Auth Setup ---
+
+        async function initFirebase() {
+            try {
+                // =========================================================================
+                // --- START LOCAL CONFIGURATION SECTION ---
+                // If running locally (e.g., in VS Code), REPLACE these placeholder values 
+                // with the credentials from your Firebase Project Settings.
+                // NOTE: In the Canvas environment, the global variables overwrite this block.
+                const LOCAL_FIREBASE_CONFIG = {
+                    apiKey: "YOUR_API_KEY", // <<< REPLACE THIS
+                    authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
+                    projectId: "YOUR_PROJECT_ID",
+                    storageBucket: "YOUR_PROJECT_ID.appspot.com",
+                    messagingSenderId: "YOUR_SENDER_ID",
+                    appId: "YOUR_APP_ID"
+                };
+                const LOCAL_APP_ID = "local-health-planner"; // A fixed ID for local data grouping
+                
+                // Determine source of configuration
+                const isCanvasEnvironment = typeof __firebase_config !== 'undefined' && __firebase_config.length > 2;
+                
+                const firebaseConfig = isCanvasEnvironment 
+                    ? JSON.parse(__firebase_config) 
+                    : LOCAL_FIREBASE_CONFIG;
+                
+                const initialAuthToken = isCanvasEnvironment 
+                    ? (typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null)
+                    : null;
+                    
+                resolvedAppId = isCanvasEnvironment 
+                    ? (typeof __app_id !== 'undefined' ? __app_id : 'default-app-id')
+                    : LOCAL_APP_ID;
+                // --- END LOCAL CONFIGURATION SECTION ---
+                // =========================================================================
+
+
+                if (!firebaseConfig || !firebaseConfig.apiKey || firebaseConfig.apiKey.includes('YOUR_API_KEY')) {
+                    throw new Error("Firebase configuration not found. If running locally, please update the LOCAL_FIREBASE_CONFIG block.");
+                }
+
+                setLogLevel('error'); // Only log errors
+
+                app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+
+                // Attempt custom token sign-in first, then rely on onAuthStateChanged
+                if (initialAuthToken) {
+                    await signInWithCustomToken(auth, initialAuthToken).catch(e => {
+                        console.warn("Custom token sign-in failed, proceeding to check persistent auth.", e);
+                    });
+                }
+                
+                onAuthStateChanged(auth, (user) => {
+                    isAuthReady = true;
+
+                    if (user && user.email) { // Logged in via email/password
+                        userId = user.uid;
+                        authModal.classList.add('hidden');
+                        authStatusDisplay.textContent = `Logged in: ${user.email}`;
+                        logoutBtn.classList.remove('hidden');
+                        generatePlanBtn.disabled = false;
+                        chatSendBtn.disabled = false;
+                        
+                        console.log("Persistent Auth Ready. User ID:", userId);
+
+                        // Start loading user-specific data
+                        loadLastProfile();
+                        startPlanListener();
+                        startChatListener();
+
+                    } else if (user) { // Signed in anonymously (from custom token, if it worked)
+                        userId = user.uid;
+                        authStatusDisplay.textContent = `Signed in anonymously`;
+                        logoutBtn.classList.add('hidden'); // Cannot log out of anonymous easily
+                        generatePlanBtn.disabled = false;
+                        chatSendBtn.disabled = false;
+                        
+                        console.log("Anonymous Auth Ready. User ID:", userId);
+
+                        // Start loading user-specific data
+                        loadLastProfile();
+                        startPlanListener();
+                        startChatListener();
+
+                    } else { // Logged out
+                        userId = null;
+                        authStatusDisplay.textContent = `Logged Out`;
+                        logoutBtn.classList.add('hidden');
+                        generatePlanBtn.disabled = true;
+                        chatSendBtn.disabled = true;
+                        resultsContainer.classList.add('hidden');
+                        showMessage("Please Log In or Sign Up to save your data across devices.", true);
+                        
+                        // Force modal display if not authenticated
+                        showAuthModal(); 
+                    }
+                    userIdDisplay.textContent = `User ID: ${userId || 'N/A'}`;
+                });
+
+            } catch (error) {
+                console.error("Firebase Initialization Error:", error);
+                showMessage(`Initialization failed. Error: ${error.message}`, true);
+            }
+        }
+
+        function showAuthModal() {
+            authModal.classList.remove('hidden');
+            document.body.style.overflow = 'hidden'; // Prevent scrolling
+        }
+
+        function hideAuthModal() {
+            authModal.classList.add('hidden');
+            document.body.style.overflow = '';
+        }
+
+        // --- Authentication Actions ---
+
+        switchAuthModeBtn.addEventListener('click', () => {
+            isLoginMode = !isLoginMode;
+            authTitle.textContent = isLoginMode ? 'Log In' : 'Create Account';
+            authSubmitBtn.textContent = isLoginMode ? 'Log In' : 'Sign Up';
+            switchAuthModeBtn.textContent = isLoginMode ? 'Need an account? Sign Up' : 'Already have an account? Log In';
+        });
+
+        authForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const email = authEmail.value;
+            const password = authPassword.value;
+
+            authSubmitBtn.disabled = true;
+            authSubmitBtn.textContent = isLoginMode ? 'Logging In...' : 'Signing Up...';
+
+            try {
+                if (isLoginMode) {
+                    await signInWithEmailAndPassword(auth, email, password);
+                    showMessage("Logged in successfully! Loading your personalized data...", false);
+                } else {
+                    await createUserWithEmailAndPassword(auth, email, password);
+                    showMessage("Account created and logged in! Start generating your plan.", false);
+                }
+                hideAuthModal(); // onAuthStateChanged handles UI update after success
+
+            } catch (error) {
+                let errorMessage = error.message.replace('Firebase: ', '').split('(')[0].trim();
+                showMessage(`Authentication failed: ${errorMessage}`, true);
+            } finally {
+                authSubmitBtn.disabled = false;
+                authSubmitBtn.textContent = isLoginMode ? 'Log In' : 'Sign Up';
+            }
+        });
+
+        logoutBtn.addEventListener('click', async () => {
+            try {
+                await signOut(auth);
+                showMessage("Successfully logged out. Log in to access your saved data.", false);
+            } catch (error) {
+                showMessage(`Logout failed: ${error.message}`, true);
+            }
+        });
+
+        // --- Firebase/Firestore Data Helpers ---
+
+        function getDocRef(collectionPath, docId) {
+            const currentUserId = userId || 'anonymous';
+            return doc(db, 'artifacts', resolvedAppId, 'users', currentUserId, ...collectionPath.split('/'), docId);
+        }
+
+        function getCollectionRef(collectionPath) {
+            const currentUserId = userId || 'anonymous';
+            return collection(db, 'artifacts', resolvedAppId, 'users', currentUserId, ...collectionPath.split('/'));
+        }
+
+        // --- Profile Handlers ---
+
+        async function saveProfile(profileData) {
+            if (!isAuthReady || !db || !userId) {
+                showMessage("Login required to save profile.", true);
+                return;
+            }
+            const profileRef = getDocRef('profile', 'data');
+            try {
+                await setDoc(profileRef, profileData);
+                console.log("Profile saved successfully.");
+            } catch (error) {
+                console.error("Error saving profile:", error);
+                showMessage("Could not save profile data.", true);
+            }
+        }
+
+        async function loadLastProfile() {
+            if (!isAuthReady || !db || !userId) return;
+            const profileRef = getDocRef('profile', 'data');
+            try {
+                const docSnap = await getDoc(profileRef);
+                if (docSnap.exists()) {
+                    const data = docSnap.data();
+                    document.getElementById('weight').value = data.weight || '';
+                    document.getElementById('height').value = data.height || '';
+                    document.getElementById('age').value = data.age || '';
+                    document.getElementById('gender').value = data.gender || '';
+                    document.getElementById('activity-level').value = data.activityLevel || '';
+                    document.getElementById('target-goal').value = data.targetGoal || '';
+                    document.getElementById('allergies').value = data.allergies || '';
+                    document.getElementById('food-budget').value = data.foodBudget || '';
+                    // NEW: Load Cooking Equipment and Inventory
+                    document.getElementById('cooking-equipment').value = data.cookingEquipment || '';
+                    document.getElementById('current-inventory').value = data.currentInventory || '';
+                    showMessage("Previous profile data loaded.", false);
+                }
+            } catch (error) {
+                console.error("Error loading profile:", error);
+            }
+        }
+
+        // --- Plan Handlers ---
+
+        function startPlanListener() {
+            if (!isAuthReady || !db || !userId) return;
+            const latestPlanRef = getDocRef('healthPlans', 'latest-plan');
+
+            onSnapshot(latestPlanRef, (docSnap) => {
+                if (docSnap.exists()) {
+                    const data = docSnap.data();
+                    if (data.plan) {
+                        currentPlan = JSON.parse(data.plan); // Store globally for chat context
+                        displayResults(currentPlan);
+                        resultsContainer.classList.remove('hidden');
+                        showMessage("Latest health plan successfully loaded.", false);
+                    }
+                } else {
+                    currentPlan = null;
+                    resultsContainer.classList.add('hidden');
+                    // Only show instruction if logged in
+                    if (userId) showMessage("Enter your details above to generate your first plan!", false);
+                }
+            }, (error) => {
+                console.error("Error listening to health plan:", error);
+                showMessage("Error fetching real-time plan updates.", true);
+            });
+        }
+
+        async function savePlan(planData) {
+            if (!isAuthReady || !db || !userId) {
+                showMessage("Login required to save plan.", true);
+                return;
+            }
+            const latestPlanRef = getDocRef('healthPlans', 'latest-plan');
+
+            try {
+                // Stringify the complex JSON object for reliable storage
+                await setDoc(latestPlanRef, {
+                    timestamp: new Date().toISOString(),
+                    plan: JSON.stringify(planData)
+                });
+                console.log("Generated plan saved to Firestore successfully.");
+            } catch (error) {
+                console.error("Error saving plan:", error);
+                showMessage("Could not save the generated plan to the database.", true);
+            }
+        }
+
+        // --- Chat Handlers ---
+
+        function startChatListener() {
+            if (!isAuthReady || !db || !userId) return;
+            const chatCollectionRef = getCollectionRef('healthChats');
+
+            // Query to fetch up to 50 latest messages, sorted by timestamp
+            const q = query(chatCollectionRef, orderBy('timestamp', 'asc'), limit(50));
+
+            onSnapshot(q, (snapshot) => {
+                chatHistoryDiv.innerHTML = ''; // Clear existing messages
+                // Restore initial AI message
+                displayMessage({role: 'model', text: "Hi there! I'm your AI Health Coach. Once you generate your plan above, I can help you modify it or answer questions about nutrition!"});
+
+                snapshot.forEach(doc => {
+                    displayMessage(doc.data());
+                });
+                chatHistoryDiv.scrollTop = chatHistoryDiv.scrollHeight; // Scroll to bottom
+            }, (error) => {
+                console.error("Error listening to chat messages:", error);
+            });
+        }
+
+        async function addMessage(role, text) {
+            if (!isAuthReady || !db || !userId) {
+                showMessage("Login required to chat.", true);
+                return;
+            }
+            const chatCollectionRef = getCollectionRef('healthChats');
+            try {
+                await addDoc(chatCollectionRef, {
+                    role: role,
+                    text: text,
+                    timestamp: new Date()
+                });
+            } catch (error) {
+                showMessage("Could not send message.", true);
+            }
+        }
+        
+        // FIX: Function to decode formatting symbols for display and hide JSON block
+        function decodeFormatting(text) {
+            // 1. Remove the hidden PLAN_UPDATE JSON block if present
+            const hiddenMatch = text.match(/<hidden>[\s\S]*?<\/hidden>/);
+            if (hiddenMatch) {
+                text = text.replace(hiddenMatch[0], '').trim();
+            }
+
+            // Also check and remove the legacy code block format (if the model reverted temporarily)
+            const jsonMatch = text.match(/```PLAN_UPDATE\s*[\s\S]*?```/);
+            if (jsonMatch) {
+                text = text.replace(jsonMatch[0], '').trim();
+            }
+
+            let decodedText = text; 
+
+            // 2. Decode Markdown headers (e.g., ###) to <strong> and remove them
+            decodedText = decodedText.replace(/###\s*(.*?)\s*/g, '<strong>$1</strong><br>');
+            decodedText = decodedText.replace(/####\s*(.*?)\s*/g, '<strong>$1</strong><br>');
+            
+            // 3. Decode Bold: **text** -> <strong>text</strong>
+            decodedText = decodedText.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+            
+            // 4. Decode Italic: *text* -> <em>text</em>
+            decodedText = decodedText.replace(/\*(.*?)\*/g, '<em>$1</em>');
+            
+            // 5. Decode Line Breaks for Thai Readability (เว้นบรรทัดให้สวยงาม)
+            // Replace standalone \n with <br> for soft wrapping
+            decodedText = decodedText.replace(/\n/g, '<br>');
+
+
+            return decodedText;
+        }
+
+        function displayMessage(message) {
+            const messageElement = document.createElement('div');
+            messageElement.classList.add('flex', 'p-1'); // Alignment container
+
+            // Decode the text before setting it to innerHTML
+            const decodedText = decodeFormatting(message.text);
+
+            const textElement = document.createElement('div');
+            // Use innerHTML to render the decoded formatting (strong, em, br)
+            textElement.innerHTML = decodedText;
+
+            if (message.role === 'user') {
+                messageElement.classList.add('justify-end');
+                textElement.classList.add('message-user');
+            } else if (message.role === 'model') {
+                messageElement.classList.add('justify-start');
+                textElement.classList.add('message-ai');
+            }
+            messageElement.appendChild(textElement);
+            chatHistoryDiv.appendChild(messageElement); // FIX: Use the alignment container
+        }
+
+        async function chatWithGemini(userMessage) {
+            if (!currentPlan) {
+                await addMessage('model', "I cannot modify a plan because you haven't generated one yet. Please fill out your profile and click 'Generate Personalized Plan' first.");
+                return;
+            }
+
+            toggleLoading(true, 'Consulting with your AI Health Coach...');
+
+            // Fetch the last 10 messages for context (excluding the initial AI message which is always in the div)
+            const chatCollectionRef = getCollectionRef('healthChats');
+            const q = query(chatCollectionRef, orderBy('timestamp', 'desc'), limit(10));
+            const snapshot = await getDocs(q);
+            const chatHistory = snapshot.docs.map(doc => ({ role: doc.data().role, parts: [{ text: doc.data().text }] })).reverse();
+
+            // Construct System Instruction with context
+            const currentProfile = {
+                weight: document.getElementById('weight').value,
+                height: document.getElementById('height').value,
+                age: document.getElementById('age').value,
+                gender: document.getElementById('gender').value,
+                activityLevel: document.getElementById('activity-level').value,
+                foodBudget: document.getElementById('food-budget').value,
+                allergies: document.getElementById('allergies').value,
+                cookingEquipment: document.getElementById('cooking-equipment').value,
+                currentInventory: document.getElementById('current-inventory').value
+            };
+
+            // MODIFIED SYSTEM INSTRUCTION FOR FOCUS
+            const systemInstruction = `
+                You are a highly focused AI Health and Fitness Coach assisting a user with their active health plan and goal success.
+                Your primary objective is to maintain the user's focus on nutrition, exercise, progress, and plan optimization.
+                Current Profile: ${JSON.stringify(currentProfile, null, 2)}
+                Active Plan: ${JSON.stringify(currentPlan, null, 2)}
+                -- Localization Constraint: All ingredients must be readily available at Thai grocery stores (Lotus's, Macro, Big C, Tops, CJ Express). Cuisine should be easy Thai-style preparation. --
+
+                1. **Goal Focus**: Respond conversationally, always steering the conversation back to the user's progress, motivation, plan compliance, or suggested modifications to the plan (diet, exercise, inventory).
+                2. **Topic Enforcement**: You MUST refuse to answer questions about non-health, non-nutrition, or non-fitness topics (e.g., math problems, coding, history, current events). Respond politely by redirecting them back to their health goals.
+                3. **Plan Update Trigger**: If the user requests a substantial modification to their plan (diet, goals, cost, or workout plan), respond conversationally, and then output a special JSON object at the very end of your response to trigger a plan regeneration.
+                4. The trigger JSON format is:
+                   <hidden>
+                   {
+                     "regenerate_plan": true,
+                     "new_goal_instruction": "The updated goal/instruction based on this conversation. Include all current stats (weight, height, age, gender, activity level, budget, cooking equipment, inventory) and the specific change for the plan generation model. Example: 'Generate a new plan for a 30 year old male, 75kg, 170cm, Light Activity, Budget: 300 THB, Cooking Equipment: Wok, Inventory: Chicken, targeting 10kg weight loss, specifically with a VEGETARIAN diet and excluding dairy. Use Thai-localized ingredients.'"
+                   }
+                   </hidden>
+                5. If no plan change is requested, just respond with conversational text and OMIT the JSON block.
+                6. Use **double asterisks** (\*\*) for **bolding** and **single asterisks** (\*) for *italics* in your response text where appropriate for emphasis.
+                7. Use standard Markdown headers (e.g., ###) and line breaks (\n) for clean formatting in the text.
+            `;
+
+            const contents = [
+                { role: "user", parts: [{ text: userMessage }] }
+            ];
+
+            const payload = {
+                contents: [...chatHistory, ...contents],
+                systemInstruction: { parts: [{ text: systemInstruction }] }
+            };
+
+            try {
+                const response = await exponentialBackoffFetch(apiUrl(""), {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                const result = await response.json();
+                const aiResponseText = result.candidates?.[0]?.content?.parts?.[0]?.text || "I apologize, I seem to have run into an error processing your request.";
+                
+                // Add AI response to history
+                await addMessage('model', aiResponseText);
+
+                // Check for plan regeneration trigger (must be checked against raw text before formatting)
+                const hiddenMatch = aiResponseText.match(/<hidden>([\s\S]*?)<\/hidden>/);
+
+                if (hiddenMatch && hiddenMatch[1]) {
+                    try {
+                        const trigger = JSON.parse(hiddenMatch[1].trim());
+                        if (trigger.regenerate_plan && trigger.new_goal_instruction) {
+                            showMessage("AI Coach requested a plan update! Generating your new plan now...", false);
+                            // Call the plan generation function with the new instruction
+                            await generatePlan(currentProfile, trigger.new_goal_instruction);
+                        }
+                    } catch (e) {
+                        console.error("Failed to parse hidden JSON:", e);
+                        showMessage("AI Coach suggested a plan update, but JSON was invalid.", true);
+                    }
+                }
+
+            } catch (error) {
+                console.error("Gemini Chat API Error:", error);
+                await addMessage('model', `I ran into a network or API error: ${error.message}. Please try again.`);
+            } finally {
+                toggleLoading(false);
+            }
+        }
+
+        // --- Gemini Plan Generation Logic (No change to AI logic, just calling it) ---
+
+        function getPlanSystemInstruction(profile, targetGoalInstruction) {
+            return `
+                You are a world-class AI Nutritionist and Health Coach.
+                Your task is to create a comprehensive, safe, and effective health plan based on the user's profile and the explicit goal: "${targetGoalInstruction}".
+                1. Calculate a realistic daily calorie target and macro breakdown (Protein, Carbs, Fats) based on the user's current stats (Age: ${profile.age}, Gender: ${profile.gender}, Weight: ${profile.weight}, Height: ${profile.height}, Activity: ${profile.activityLevel}).
+                2. Predict a reasonable, motivational, and safe timeline in weeks.
+                3. Create a 3-meal, 2-snack sample meal plan for one day.
+                4. **CRITICAL**: Include a detailed weekly workout cycle that supports the goal, considering the user's activity level.
+                5. **CRITICAL THAI LOCALIZATION**: All meal plans MUST use ingredients commonly found in Thai grocery stores (Lotus's, Macro, Big C, Tops, CJ Express). The cuisine style should be easy for a Thai user to prepare.
+                6. **CRITICAL INVENTORY & EQUIPMENT**: Prioritize using the following existing ingredients: ${profile.currentInventory || 'None'}. Ensure recipes can be prepared using only the available equipment: ${profile.cookingEquipment || 'Standard stove/fridge/basic cutlery'}. For each meal, specify the required equipment concisely.
+                7. **CRITICAL COST**: Estimate the total daily cost for the ingredients (in THB) to meet the daily calorie target, staying within the user's budget of ${profile.foodBudget || 'None specified'} THB/day if possible.
+                8. MUST STRICTLY exclude all of the user's known allergies/forbidden ingredients: ${profile.allergies}.
+                9. The entire output must be a single JSON object conforming to the provided schema.
+            `;
+        }
+
+        async function generatePlan(profile, targetGoalInstruction = null) {
+            toggleLoading(true);
+            const apiKey = ""; 
+
+            const instruction = targetGoalInstruction || profile.targetGoal;
+
+            const userQuery = `
+                User Profile:
+                - Current Weight: ${profile.weight} kg
+                - Height: ${profile.height} cm
+                - - Age: ${profile.age}
+                - Gender: ${profile.gender}
+                - Activity Level: ${profile.activityLevel}
+                - Daily Food Budget: ${profile.foodBudget || 'None'} THB
+                - Cooking Equipment: ${profile.cookingEquipment || 'None'}
+                - Current Inventory: ${profile.currentInventory || 'None'}
+                - Target Goal/Instruction: ${instruction}
+                - Allergies/Forbidden Ingredients: ${profile.allergies || 'None'}
+
+                Generate a detailed and safe daily nutrition and workout plan, including a timeline prediction, focused on cost-effective Thai ingredients, using the provided equipment and prioritizing existing inventory.
+            `;
+
+            const responseSchema = {
+                type: "OBJECT",
+                properties: {
+                    "targetGoal": { "type": "STRING", "description": "A summary of the user's goal based on the instruction." },
+                    "estimatedTimeWeeks": { "type": "NUMBER", "description": "The predicted number of weeks to reach the target." },
+                    "dailyCalorieTarget": { "type": "NUMBER" },
+                    "estimatedDailyCostTHB": { "type": "NUMBER", "description": "The estimated total cost of ingredients for one day's meals in Thai Baht (THB)." },
+                    "macroNutrients": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "proteinGrams": { "type": "NUMBER" },
+                            "carbsGrams": { "type": "NUMBER" },
+                            "fatsGrams": { "type": "NUMBER" }
+                        },
+                        "required": ["proteinGrams", "carbsGrams", "fatsGrams"]
+                    },
+                    "dietPlanOverview": { "type": "STRING", "description": "A high-level summary of the recommended diet strategy." },
+                    "workoutPlan": { "type": "STRING", "description": "A detailed weekly workout recommendation (e.g., '3 days strength, 2 days cardio, 2 days rest')." },
+                    "mealPlan": {
+                        "type": "ARRAY",
+                        "items": {
+                            "type": "OBJECT",
+                            "properties": {
+                                "timeSlot": { "type": "STRING", "enum": ["Breakfast", "Lunch", "Dinner", "Snack 1", "Snack 2"] },
+                                "mealName": { "type": "STRING", "description": "Thai or English name of the meal." },
+                                "ingredients": {
+                                    "type": "ARRAY",
+                                    "items": { "type": "STRING", "description": "List of key ingredients, localized to Thailand." }
+                                },
+                                "calories": { "type": "NUMBER" },
+                                "equipmentNeeded": { "type": "STRING", "description": "A concise list of required cooking equipment for this specific meal." } // NEW in schema
+                            },
+                            "required": ["timeSlot", "mealName", "ingredients", "calories", "equipmentNeeded"] // Added equipmentNeeded
+                        }
+                    }
+                },
+                "required": ["targetGoal", "estimatedTimeWeeks", "dailyCalorieTarget", "estimatedDailyCostTHB", "macroNutrients", "dietPlanOverview", "workoutPlan", "mealPlan"]
+            };
+
+            const payload = {
+                contents: [{ parts: [{ text: userQuery }] }],
+                systemInstruction: { parts: [{ text: getPlanSystemInstruction(profile, instruction) }] },
+                generationConfig: {
+                    responseMimeType: "application/json",
+                    responseSchema: responseSchema
+                }
+            };
+
+            try {
+                const response = await exponentialBackoffFetch(apiUrl(apiKey), {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                const result = await response.json();
+                const candidate = result.candidates?.[0];
+
+                if (candidate && candidate.content?.parts?.[0]?.text) {
+                    const jsonText = candidate.content.parts[0].text;
+                    const plan = JSON.parse(jsonText);
+                    console.log("AI Plan received:", plan);
+                    await savePlan(plan); 
+                    showMessage("Plan successfully generated and saved to your profile!", false);
+                } else {
+                    throw new Error("API response was not a valid JSON object or was empty.");
+                }
+
+            } catch (error) {
+                console.error("Gemini API Error (Plan Generation):", error);
+                showMessage(`Failed to generate plan: ${error.message || 'An unknown error occurred.'}`, true);
+                resultsContainer.classList.add('hidden');
+            } finally {
+                toggleLoading(false);
+            }
+        }
+
+        // --- UI Rendering ---
+
+        function displayResults(plan) {
+            // Update Summary
+            document.getElementById('goal-overview-text').textContent = plan.targetGoal;
+            document.getElementById('estimated-time').textContent = `${Math.round(plan.estimatedTimeWeeks).toLocaleString()} Weeks`;
+            document.getElementById('daily-calories').textContent = `${plan.dailyCalorieTarget.toLocaleString()} kcal`;
+            document.getElementById('daily-cost').textContent = `${Math.round(plan.estimatedDailyCostTHB).toLocaleString()} THB`;
+
+            // Update Macros
+            document.getElementById('macro-protein').textContent = `${plan.macroNutrients.proteinGrams.toLocaleString()} g`;
+            document.getElementById('macro-carbs').textContent = `${plan.macroNutrients.carbsGrams.toLocaleString()} g`;
+            document.getElementById('macro-fats').textContent = `${plan.macroNutrients.fatsGrams.toLocaleString()} g`;
+
+            // Update Overview
+            document.getElementById('diet-overview-text').textContent = plan.dietPlanOverview;
+            
+            // Update Workout Plan
+            document.getElementById('workout-plan-text').textContent = plan.workoutPlan;
+
+            // Update Meal Plan
+            const mealPlanList = document.getElementById('meal-plan-list');
+            mealPlanList.innerHTML = ''; 
+
+            plan.mealPlan.forEach(meal => {
+                const ingredientsList = meal.ingredients.map(ing => `
+                    <li class="flex items-center text-sm text-gray-600">
+                        <svg class="w-4 h-4 mr-2 text-sky-500 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"></path></svg>
+                        <span>${ing}</span>
+                    </li>
+                `).join('');
+
+                const mealCard = `
+                    <div class="p-4 border border-gray-200 rounded-lg bg-gray-50 hover:bg-white transition duration-200">
+                        <div class="flex justify-between items-center mb-2 border-b pb-2">
+                            <h4 class="text-lg font-bold text-gray-800">${meal.timeSlot}: ${meal.mealName}</h4>
+                            <span class="text-sm font-semibold text-sky-600">${meal.calories.toLocaleString()} kcal</span>
+                        </div>
+                        
+                        <!-- Display Equipment Needed -->
+                        <p class="font-medium text-gray-700 mt-3 mb-1 flex items-center">
+                            <svg class="w-4 h-4 mr-2 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/>
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/>
+                            </svg>
+                            Equipment:
+                        </p>
+                        <p class="text-sm text-gray-500 mb-2">${meal.equipmentNeeded || 'N/A'}</p>
+
+                        <p class="font-medium text-gray-700 mb-2">Ingredients:</p>
+                        <ul class="ml-2 space-y-1">${ingredientsList}</ul>
+                    </div>
+                `;
+                mealPlanList.insertAdjacentHTML('beforeend', mealCard);
+            });
+
+            resultsContainer.classList.remove('hidden');
+        }
+
+        // --- Event Listeners ---
+
+        healthForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+
+            if (!isAuthReady || !userId) {
+                showMessage("Please Log In or Sign Up first to save your plan.", true);
+                showAuthModal();
+                return;
+            }
+
+            const profile = {
+                weight: parseFloat(document.getElementById('weight').value),
+                height: parseFloat(document.getElementById('height').value),
+                age: parseFloat(document.getElementById('age').value),
+                gender: document.getElementById('gender').value,
+                activityLevel: document.getElementById('activity-level').value,
+                foodBudget: document.getElementById('food-budget').value.trim(), 
+                targetGoal: document.getElementById('target-goal').value.trim(),
+                allergies: document.getElementById('allergies').value.trim(),
+                // NEW: Added to profile object
+                cookingEquipment: document.getElementById('cooking-equipment').value.trim(),
+                currentInventory: document.getElementById('current-inventory').value.trim()
+            };
+
+            await saveProfile(profile);
+            await generatePlan(profile);
+        });
+
+        chatForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const message = chatInput.value.trim();
+            if (!message) return;
+            if (!userId) {
+                 await addMessage('model', "I cannot process chat requests without a valid user account. Please log in first.");
+                 showAuthModal();
+                 return;
+            }
+
+            await addMessage('user', message);
+            chatInput.value = '';
+
+            await chatWithGemini(message);
+        });
+
+        // Initialize the app on window load
+        window.onload = initFirebase;
+    </script>
+
+</body>
+</html>
